@@ -96,7 +96,8 @@ MISSING_VALUE_METHODS = {
     "mode": "Fill with mode (most frequent)",
     "forward_fill": "Forward fill (use previous value)",
     "backward_fill": "Backward fill (use next value)",
-    "drop": "Drop rows with missing values"
+    "drop": "Drop rows with missing values",
+    "MICE": "Multivariate Imputation by Chained Equations"
 }
 
 DUPLICATE_STRATEGIES = {

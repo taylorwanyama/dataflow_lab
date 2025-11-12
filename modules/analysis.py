@@ -179,10 +179,10 @@ def render_descriptive_stats_tab(df: pd.DataFrame):
     
     stats_df = calculate_descriptive_stats(df)
     
-    # Display full statistics table
+    # Display full statistics table WITHOUT color gradient
     st.markdown("**Complete Statistical Summary**")
     st.dataframe(
-        stats_df.style.background_gradient(cmap='RdYlGn', axis=1),
+        stats_df,
         use_container_width=True
     )
     

@@ -664,4 +664,137 @@ def render_inspection_section(df: pd.DataFrame):
         
         st.markdown("---")
     
+def inspect_missing_values(df: pd.DataFrame) -> dict:
+    """
+    Inspect missing values in DataFrame for API
+    
+    Args:
+        df: pandas DataFrame to inspect
+        
+    Returns:
+        dict with missing value information
+    """
+    missing_count = df.isnull().sum()
+    missing_percent = (missing_count / len(df) * 100).round(2)
+    
+    # Create summary DataFrame
+    summary_df = pd.DataFrame({
+        'column': df.columns,
+        'missing_count': missing_count.values,
+        'missing_percent': missing_percent.values,
+        'dtype': df.dtypes.astype(str).values
+    })
+    
+    # Filter only columns with missing values
+    summary_df = summary_df[summary_df['missing_count'] > 0].sort_values(
+        'missing_percent', 
+        ascending=False
+    )
+    
+    return {
+        'total_missing': int(df.isnull().sum().sum()),
+        'total_cells': int(df.shape[0] * df.shape[1]),
+        'missing_percentage': float((df.isnull().sum().sum() / (df.shape[0] * df.shape[1]) * 100)),
+        'summary': summary_df
+    }
+
+
+def inspect_duplicates(df: pd.DataFrame) -> dict:
+    """
+    Inspect duplicate rows in DataFrame for API
+    
+    Args:
+        df: pandas DataFrame to inspect
+        
+    Returns:
+        dict with duplicate information
+    """
+    duplicate_count = df.duplicated().sum()
+    duplicate_percent = (duplicate_count / len(df) * 100) if len(df) > 0 else 0
+    
+    return {
+        'total_duplicates': int(duplicate_count),
+        'total_rows': int(len(df)),
+        'duplicate_percentage': float(duplicate_percent),
+        'unique_rows': int(len(df) - duplicate_count)
+    }
+
+
+def inspect_data_types(df: pd.DataFrame) -> dict:
+    """
+    Inspect data types in DataFrame for API
+    
+    Args:
+        df: pandas DataFrame to inspect
+        
+    Returns:
+        dict with data type information
+    """
+    dtype_counts = df.dtypes.value_counts()
+    
+    return {
+        'dtypes': df.dtypes.astype(str).to_dict(),
+        'dtype_summary': {
+            'numeric': int(len(df.select_dtypes(include=[np.number]).columns)),
+            'categorical': int(len(df.select_dtypes(include=['object', 'category']).columns)),
+            'datetime': int(len(df.select_dtypes(include=['datetime64']).columns)),
+            'boolean': int(len(df.select_dtypes(include=['bool']).columns))
+        }
+    }
+
+
+def inspect_outliers(df: pd.DataFrame, method: str = 'IQR') -> dict:
+    """
+    Inspect outliers in numeric columns for API
+    
+    Args:
+        df: pandas DataFrame to inspect
+        method: 'IQR' or 'zscore'
+        
+    Returns:
+        dict with outlier information
+    """
+    numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+    
+    if not numeric_cols:
+        return {
+            'outlier_summary': pd.DataFrame(),
+            'total_outliers': 0,
+            'method': method
+        }
+    
+    outlier_info = []
+    
+    for col in numeric_cols:
+        col_data = df[col].dropna()
+        
+        if len(col_data) == 0:
+            continue
+        
+        if method.upper() == 'IQR':
+            outliers = detect_outliers_iqr(col_data)
+        elif method.upper() == 'ZSCORE':
+            outliers = detect_outliers_zscore(col_data)
+        else:
+            outliers = detect_outliers_iqr(col_data)
+        
+        outlier_count = outliers.sum()
+        outlier_percent = (outlier_count / len(col_data) * 100) if len(col_data) > 0 else 0
+        
+        if outlier_count > 0:
+            outlier_info.append({
+                'column': col,
+                'outlier_count': int(outlier_count),
+                'outlier_percent': float(outlier_percent),
+                'total_values': int(len(col_data))
+            })
+    
+    summary_df = pd.DataFrame(outlier_info) if outlier_info else pd.DataFrame()
+    
+    return {
+        'outlier_summary': summary_df,
+        'total_outliers': int(sum([info['outlier_count'] for info in outlier_info])) if outlier_info else 0,
+        'method': method,
+        'columns_with_outliers': len(outlier_info)
+    }
    

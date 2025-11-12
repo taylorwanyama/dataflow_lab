@@ -437,88 +437,162 @@ def render_package_export(df_original: pd.DataFrame, df_cleaned: pd.DataFrame, c
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     
-    # Option to include visualizations
+    # Option to include visualizations note
     include_viz_note = st.checkbox(
         "Include note about visualizations",
         value=True,
         help="Add a sheet with information about downloading visualizations separately"
     )
     
-    # Create Excel file with multiple sheets
-    buffer = BytesIO()
-    with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-        # Cleaned data
+    # Create Excel file with multiple sheets - MORE ROBUST VERSION
+    try:
+        buffer = BytesIO()
+        
+        # Use ExcelWriter with explicit save
+        writer = pd.ExcelWriter(buffer, engine='openpyxl')
+        
+        # Sheet 1: Cleaned data
         df_cleaned.to_excel(writer, sheet_name='Cleaned Data', index=False)
         
-        # Original data (sample)
-        df_original.head(1000).to_excel(writer, sheet_name='Original Data (Sample)', index=False)
+        # Sheet 2: Original data (sample to avoid file size issues)
+        sample_size = min(1000, len(df_original))
+        df_original.head(sample_size).to_excel(writer, sheet_name='Original Data', index=False)
         
-        # Comparison
+        # Sheet 3: Comparison
         comparison_df.to_excel(writer, sheet_name='Comparison', index=False)
         
-        # Statistics
+        # Sheet 4: Statistics (only if numeric columns exist)
         numeric_cols = df_cleaned.select_dtypes(include=['number']).columns
         if len(numeric_cols) > 0:
-            df_cleaned[numeric_cols].describe().to_excel(writer, sheet_name='Statistics')
+            try:
+                stats_df = df_cleaned[numeric_cols].describe()
+                stats_df.to_excel(writer, sheet_name='Statistics')
+            except Exception as e:
+                st.warning(f"Could not create statistics sheet: {str(e)}")
         
-        # Data types
-        dtypes_df = pd.DataFrame({
-            'Column': df_cleaned.columns,
-            'Type': df_cleaned.dtypes.astype(str),
-            'Non-Null': df_cleaned.count().values,
-            'Null': df_cleaned.isnull().sum().values
-        })
-        dtypes_df.to_excel(writer, sheet_name='Data Types', index=False)
+        # Sheet 5: Data types
+        try:
+            dtypes_df = pd.DataFrame({
+                'Column': df_cleaned.columns,
+                'Type': df_cleaned.dtypes.astype(str),
+                'Non-Null': df_cleaned.count().values,
+                'Null': df_cleaned.isnull().sum().values
+            })
+            dtypes_df.to_excel(writer, sheet_name='Data Types', index=False)
+        except Exception as e:
+            st.warning(f"Could not create data types sheet: {str(e)}")
         
-        # Missing values
-        missing_df = pd.DataFrame({
-            'Column': df_cleaned.columns,
-            'Missing': df_cleaned.isnull().sum().values,
-            'Missing %': (df_cleaned.isnull().sum() / len(df_cleaned) * 100).round(2).values
-        })
-        missing_df.to_excel(writer, sheet_name='Missing Values', index=False)
+        # Sheet 6: Missing values
+        try:
+            missing_df = pd.DataFrame({
+                'Column': df_cleaned.columns,
+                'Missing': df_cleaned.isnull().sum().values,
+                'Missing %': (df_cleaned.isnull().sum() / len(df_cleaned) * 100).round(2).values
+            })
+            missing_df.to_excel(writer, sheet_name='Missing Values', index=False)
+        except Exception as e:
+            st.warning(f"Could not create missing values sheet: {str(e)}")
         
-        # Visualizations note
+        # Sheet 7: Visualizations note
         if include_viz_note:
-            export_plots = st.session_state.get("export_plots")
-            if export_plots and len(export_plots) > 0:
-                viz_note_df = pd.DataFrame({
-                    'Information': [
-                        'Visualizations are available for download separately',
-                        f'Total plots available: {len(export_plots)}',
-                        'Go to the "Visualizations" tab to download plots',
-                        'Plots can be exported as PNG or HTML files',
-                        '',
-                        'Available Plots:'
-                    ] + [f'- {name}' for name, _ in export_plots]
-                })
-                viz_note_df.to_excel(writer, sheet_name='Visualizations Info', index=False, header=False)
-    
-    st.download_button(
-        label="📥 Download Complete Package (Excel)",
-        data=buffer.getvalue(),
-        file_name=f"dataflow_complete_package_{timestamp}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-        type="primary"
-    )
+            try:
+                export_plots = st.session_state.get("export_plots", [])
+                saved_plots = st.session_state.get("saved_plots", [])
+                
+                viz_info = [
+                    ['Visualizations Information'],
+                    [''],
+                    ['Visualizations are available for download separately'],
+                    [f'Total plots saved: {len(saved_plots)}'],
+                    [f'Total plots ready for export: {len(export_plots)}'],
+                    [''],
+                    ['Go to the "Visualizations" tab to download plots'],
+                    ['Plots can be exported as PNG or HTML files'],
+                    [''],
+                    ['Available Plots:']
+                ]
+                
+                if saved_plots and len(saved_plots) > 0:
+                    for name, _ in saved_plots:
+                        viz_info.append([f'- {name}'])
+                else:
+                    viz_info.append(['No plots saved yet'])
+                
+                viz_note_df = pd.DataFrame(viz_info)
+                viz_note_df.to_excel(writer, sheet_name='Viz Info', index=False, header=False)
+            except Exception as e:
+                st.warning(f"Could not create visualizations info sheet: {str(e)}")
+        
+        # CRITICAL: Explicitly save and close the writer
+        writer.close()
+        
+        # Now get the buffer contents
+        buffer.seek(0)
+        excel_data = buffer.getvalue()
+        
+       
+        # Verify the file has content
+        if len(excel_data) < 1000:
+            st.error("⚠️ File seems too small, something went wrong!")
+            raise Exception("Generated file is suspiciously small")
+        
+        # Download button
+        st.download_button(
+            label="📥 Download Complete Package (Excel)",
+            data=excel_data,
+            file_name=f"dataflow_package_{timestamp}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            type="primary"
+        )
+        
+    except Exception as e:
+        st.error(f"❌ Error creating Excel package: {str(e)}")
+        st.error("Full error details:")
+        import traceback
+        st.code(traceback.format_exc())
+        
+        # Offer alternative: download cleaned data only
+        st.markdown("---")
+        st.warning("⚠️ Package creation failed. Download cleaned data separately:")
+        
+        try:
+            csv_data = df_cleaned.to_csv(index=False)
+            st.download_button(
+                label="📄 Download Cleaned Data (CSV)",
+                data=csv_data,
+                file_name=f"cleaned_data_{timestamp}.csv",
+                mime="text/csv",
+                use_container_width=True
+            )
+        except:
+            st.error("Could not create CSV either. Please try downloading from the 'Cleaned Data' tab.")
+        
+        return
     
     st.markdown("---")
     st.markdown("**📋 Package Contents:**")
     
     contents = [
-        "✅ Cleaned dataset (all rows)",
-        "📊 Original data sample (first 1000 rows)",
+        f"✅ Cleaned dataset ({len(df_cleaned):,} rows)",
+        f"📊 Original data sample ({min(1000, len(df_original)):,} rows)",
         "📈 Comparison report",
-        "📢 Statistical summary",
-        "📋 Data types information",
-        "❓ Missing values analysis"
     ]
     
+    # Add optional contents
+    if len(df_cleaned.select_dtypes(include=['number']).columns) > 0:
+        contents.append("📢 Statistical summary")
+    
+    contents.extend([
+        "📋 Data types information",
+        "❓ Missing values analysis"
+    ])
+    
     if include_viz_note:
-        export_plots = st.session_state.get("export_plots")
-        if export_plots and len(export_plots) > 0:
-            contents.append(f"📊 Visualization info ({len(export_plots)} plots available)")
+        export_plots = st.session_state.get("export_plots", [])
+        saved_plots = st.session_state.get("saved_plots", [])
+        if saved_plots and len(saved_plots) > 0:
+            contents.append(f"📊 Visualization info ({len(saved_plots)} plots available)")
     
     for item in contents:
         st.markdown(f"- {item}")

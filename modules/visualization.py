@@ -456,8 +456,25 @@ def render_visualization_section(df: pd.DataFrame, color: str = "#1f77b4"):
     """
     st.markdown("### 📊 Data Visualization")
     
+    # Initialize saved plots in session state
+    if 'saved_plots' not in st.session_state:
+        st.session_state.saved_plots = []
+    
     # Store all generated figures for export
     all_figures = []
+    
+    # Display saved plots section at the top
+    if st.session_state.saved_plots:
+        with st.expander("💾 Saved Plots", expanded=False):
+            st.markdown(f"**{len(st.session_state.saved_plots)} plot(s) saved for export**")
+            for idx, (plot_name, fig) in enumerate(st.session_state.saved_plots):
+                col1, col2 = st.columns([3, 1])
+                with col1:
+                    st.write(f"{idx + 1}. {plot_name}")
+                with col2:
+                    if st.button("🗑️ Remove", key=f"remove_plot_{idx}"):
+                        st.session_state.saved_plots.pop(idx)
+                        st.rerun()
     
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "📈 Distribution Plots",
@@ -525,8 +542,17 @@ def render_distribution_plots(df: pd.DataFrame, color: str = "#1f77b4"):
             key="dist_type"
         )
     
+    # Add generate button
+    generate_plot = st.button("📊 Generate Plot", key="generate_dist_plot", type="primary")
+    
+    # Initialize current figure in session state if not exists
+    if 'current_dist_fig' not in st.session_state:
+        st.session_state.current_dist_fig = None
+    if 'current_dist_name' not in st.session_state:
+        st.session_state.current_dist_name = None
+    
     figures = []
-    if selected_col:
+    if selected_col and generate_plot:
         if plot_type == "Histogram":
             bins = st.slider("Number of Bins", 10, 100, 30, key="hist_bins")
             fig = create_histogram(df, selected_col, bins, color)
@@ -537,10 +563,15 @@ def render_distribution_plots(df: pd.DataFrame, color: str = "#1f77b4"):
         else:  # Violin
             fig = create_violin_plot(df, [selected_col], color)
         
+        # Store in session state
+        st.session_state.current_dist_fig = fig
+        st.session_state.current_dist_name = f"{plot_type}_{selected_col}"
+        
         st.plotly_chart(fig, use_container_width=True)
         figures.append(fig)
         
         # Display statistics
+        st.markdown("---")
         col1, col2, col3, col4 = st.columns(4)
         with col1:
             st.metric("Mean", f"{df[selected_col].mean():.2f}")
@@ -550,6 +581,25 @@ def render_distribution_plots(df: pd.DataFrame, color: str = "#1f77b4"):
             st.metric("Std Dev", f"{df[selected_col].std():.2f}")
         with col4:
             st.metric("Range", f"{df[selected_col].max() - df[selected_col].min():.2f}")
+    
+    # Show save section if a figure exists
+    if st.session_state.current_dist_fig is not None:
+        st.markdown("---")
+        col_name, col_save = st.columns([2, 1])
+        with col_name:
+            plot_name = st.text_input(
+                "Plot Name", 
+                value=st.session_state.current_dist_name, 
+                key="dist_plot_name"
+            )
+        with col_save:
+            st.write("")  # spacing
+            st.write("")  # spacing
+            if st.button("💾 Save Plot", key="save_dist_plot"):
+                # Append to saved_plots
+                st.session_state.saved_plots.append((plot_name, st.session_state.current_dist_fig))
+                st.success(f"✅ Plot saved as '{plot_name}'")
+                st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     return figures
 
@@ -630,7 +680,7 @@ def render_categorical_plots(df: pd.DataFrame, color: str = "#1f77b4"):
         with col2:
             top_n = st.slider("Show Top N", 5, 30, 15, key="bar_top_n")
         
-        # Add sorting control for bar charts - THIS IS THE NEW SECTION
+        # Add sorting control for bar charts
         st.markdown("---")
         sort_order = st.radio(
             "Sort Order",
@@ -657,8 +707,17 @@ def render_categorical_plots(df: pd.DataFrame, color: str = "#1f77b4"):
                 value_column = None
                 agg_func = 'sum'
     
+    # Add generate button
+    generate_plot = st.button("📊 Generate Plot", key="generate_cat_plot", type="primary")
+    
+    # Initialize current figure in session state
+    if 'current_cat_fig' not in st.session_state:
+        st.session_state.current_cat_fig = None
+    if 'current_cat_name' not in st.session_state:
+        st.session_state.current_cat_name = None
+    
     figures = []
-    if selected_col:
+    if selected_col and generate_plot:
         try:
             if plot_type in ["Bar Chart", "Horizontal Bar"]:
                 # For bar chart, show value counts or aggregation WITH SORTING
@@ -717,15 +776,18 @@ def render_categorical_plots(df: pd.DataFrame, color: str = "#1f77b4"):
                 else:
                     fig = create_donut_chart(df, selected_col, top_n, color)
             
+            # Store in session state
+            st.session_state.current_cat_fig = fig
+            st.session_state.current_cat_name = f"{plot_type}_{selected_col}"
+            
             st.plotly_chart(fig, use_container_width=True)
             figures.append(fig)
             
             # Show summary statistics
+            st.markdown("---")
             if value_mode == "Aggregate numeric column" and value_column:
                 st.markdown("**Summary Statistics**")
                 col1, col2, col3, col4 = st.columns(4)
-                
-                grouped = df.groupby(selected_col)[value_column]
                 
                 with col1:
                     st.metric("Total Groups", df[selected_col].nunique())
@@ -738,6 +800,24 @@ def render_categorical_plots(df: pd.DataFrame, color: str = "#1f77b4"):
         
         except Exception as e:
             st.error(f"Error creating plot: {str(e)}")
+    
+    # Show save section if a figure exists
+    if st.session_state.current_cat_fig is not None:
+        st.markdown("---")
+        col_name, col_save = st.columns([2, 1])
+        with col_name:
+            plot_name = st.text_input(
+                "Plot Name", 
+                value=st.session_state.current_cat_name, 
+                key="cat_plot_name"
+            )
+        with col_save:
+            st.write("")  # spacing
+            st.write("")  # spacing
+            if st.button("💾 Save Plot", key="save_cat_plot"):
+                st.session_state.saved_plots.append((plot_name, st.session_state.current_cat_fig))
+                st.success(f"✅ Plot saved as '{plot_name}'")
+                st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     return figures
 
@@ -783,18 +863,56 @@ def render_relationship_plots(df: pd.DataFrame, color: str = "#1f77b4"):
                 key="rel_color"
             )
     
+    # Add generate button
+    generate_plot = st.button("📊 Generate Plot", key="generate_rel_plot", type="primary")
+    
+    # Initialize current figure in session state
+    if 'current_rel_fig' not in st.session_state:
+        st.session_state.current_rel_fig = None
+    if 'current_rel_name' not in st.session_state:
+        st.session_state.current_rel_name = None
+    
     figures = []
-    if plot_type == "Scatter Plot" and x_col and y_col:
+    if plot_type == "Scatter Plot" and x_col and y_col and generate_plot:
         fig = create_scatter_plot(df, x_col, y_col, color_col, color=color)
+        
+        # Store in session state
+        st.session_state.current_rel_fig = fig
+        st.session_state.current_rel_name = f"Scatter_{y_col}_vs_{x_col}"
+        
         st.plotly_chart(fig, use_container_width=True)
         figures.append(fig)
-    elif plot_type in ["Line Plot", "Area Chart"] and x_col and y_cols:
+                
+    elif plot_type in ["Line Plot", "Area Chart"] and x_col and y_cols and generate_plot:
         if plot_type == "Line Plot":
             fig = create_line_plot(df, x_col, y_cols, color)
         else:
             fig = create_area_chart(df, x_col, y_cols, color)
+        
+        # Store in session state
+        st.session_state.current_rel_fig = fig
+        st.session_state.current_rel_name = f"{plot_type}_{x_col}"
+        
         st.plotly_chart(fig, use_container_width=True)
         figures.append(fig)
+    
+    # Show save section if a figure exists
+    if st.session_state.current_rel_fig is not None:
+        st.markdown("---")
+        col_name, col_save = st.columns([2, 1])
+        with col_name:
+            plot_name = st.text_input(
+                "Plot Name", 
+                value=st.session_state.current_rel_name, 
+                key="rel_plot_name"
+            )
+        with col_save:
+            st.write("")  # spacing
+            st.write("")  # spacing
+            if st.button("💾 Save Plot", key="save_rel_plot"):
+                st.session_state.saved_plots.append((plot_name, st.session_state.current_rel_fig))
+                st.success(f"✅ Plot saved as '{plot_name}'")
+                st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     return figures
 
@@ -826,11 +944,43 @@ def render_correlation_plots(df: pd.DataFrame, color: str = "#1f77b4"):
             key="corr_method"
         )
     
+    # Add generate button
+    generate_plot = st.button("📊 Generate Heatmap", key="generate_corr_plot", type="primary")
+    
+    # Initialize current figure in session state
+    if 'current_corr_fig' not in st.session_state:
+        st.session_state.current_corr_fig = None
+    if 'current_corr_name' not in st.session_state:
+        st.session_state.current_corr_name = None
+    
     figures = []
-    if selected_cols and len(selected_cols) >= 2:
+    if selected_cols and len(selected_cols) >= 2 and generate_plot:
         fig = create_heatmap(df, selected_cols, method, color)
+        
+        # Store in session state
+        st.session_state.current_corr_fig = fig
+        st.session_state.current_corr_name = f"Correlation_Heatmap_{method}"
+        
         st.plotly_chart(fig, use_container_width=True)
         figures.append(fig)
+    
+    # Show save section if a figure exists
+    if st.session_state.current_corr_fig is not None:
+        st.markdown("---")
+        col_name, col_save = st.columns([2, 1])
+        with col_name:
+            plot_name = st.text_input(
+                "Plot Name", 
+                value=st.session_state.current_corr_name, 
+                key="corr_plot_name"
+            )
+        with col_save:
+            st.write("")  # spacing
+            st.write("")  # spacing
+            if st.button("💾 Save Plot", key="save_corr_plot"):
+                st.session_state.saved_plots.append((plot_name, st.session_state.current_corr_fig))
+                st.success(f"✅ Plot saved as '{plot_name}'")
+                st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     return figures
 
@@ -861,11 +1011,43 @@ def render_advanced_plots(df: pd.DataFrame, color: str = "#1f77b4"):
             key="pair_cols"
         )
         
-        if selected_cols and len(selected_cols) >= 2:
+        # Add generate button
+        generate_plot = st.button("📊 Generate Pair Plot", key="generate_pair_plot", type="primary")
+        
+        # Initialize current figure in session state
+        if 'current_pair_fig' not in st.session_state:
+            st.session_state.current_pair_fig = None
+        if 'current_pair_name' not in st.session_state:
+            st.session_state.current_pair_name = None
+        
+        if selected_cols and len(selected_cols) >= 2 and generate_plot:
             with st.spinner("Creating pair plot..."):
                 fig = create_pair_plot(df, selected_cols, color)
+                
+                # Store in session state
+                st.session_state.current_pair_fig = fig
+                st.session_state.current_pair_name = "Pair_Plot"
+                
                 st.plotly_chart(fig, use_container_width=True)
                 figures.append(fig)
+        
+        # Show save section if a figure exists
+        if st.session_state.current_pair_fig is not None:
+            st.markdown("---")
+            col_name, col_save = st.columns([2, 1])
+            with col_name:
+                plot_name = st.text_input(
+                    "Plot Name", 
+                    value=st.session_state.current_pair_name, 
+                    key="pair_plot_name"
+                )
+            with col_save:
+                st.write("")  # spacing
+                st.write("")  # spacing
+                if st.button("💾 Save Plot", key="save_pair_plot"):
+                    st.session_state.saved_plots.append((plot_name, st.session_state.current_pair_fig))
+                    st.success(f"✅ Plot saved as '{plot_name}'")
+                    st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     elif plot_type == "3D Scatter":
         if len(numeric_cols) < 3:
@@ -883,10 +1065,42 @@ def render_advanced_plots(df: pd.DataFrame, color: str = "#1f77b4"):
         with col4:
             color_col = st.selectbox("Color By (Optional)", [None] + df.columns.tolist(), key="3d_color")
         
-        if x_col and y_col and z_col:
+        # Add generate button
+        generate_plot = st.button("📊 Generate 3D Scatter", key="generate_3d_plot", type="primary")
+        
+        # Initialize current figure in session state
+        if 'current_3d_fig' not in st.session_state:
+            st.session_state.current_3d_fig = None
+        if 'current_3d_name' not in st.session_state:
+            st.session_state.current_3d_name = None
+        
+        if x_col and y_col and z_col and generate_plot:
             fig = create_3d_scatter(df, x_col, y_col, z_col, color_col, color)
+            
+            # Store in session state
+            st.session_state.current_3d_fig = fig
+            st.session_state.current_3d_name = f"3D_Scatter_{x_col}_{y_col}_{z_col}"
+            
             st.plotly_chart(fig, use_container_width=True)
             figures.append(fig)
+        
+        # Show save section if a figure exists
+        if st.session_state.current_3d_fig is not None:
+            st.markdown("---")
+            col_name, col_save = st.columns([2, 1])
+            with col_name:
+                plot_name = st.text_input(
+                    "Plot Name", 
+                    value=st.session_state.current_3d_name, 
+                    key="3d_plot_name"
+                )
+            with col_save:
+                st.write("")  # spacing
+                st.write("")  # spacing
+                if st.button("💾 Save Plot", key="save_3d_plot"):
+                    st.session_state.saved_plots.append((plot_name, st.session_state.current_3d_fig))
+                    st.success(f"✅ Plot saved as '{plot_name}'")
+                    st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     else:  # Multi-Box Plot
         selected_cols = st.multiselect(
@@ -896,201 +1110,42 @@ def render_advanced_plots(df: pd.DataFrame, color: str = "#1f77b4"):
             key="multibox_cols"
         )
         
-        if selected_cols:
+        # Add generate button
+        generate_plot = st.button("📊 Generate Multi-Box Plot", key="generate_multibox_plot", type="primary")
+        
+        # Initialize current figure in session state
+        if 'current_multibox_fig' not in st.session_state:
+            st.session_state.current_multibox_fig = None
+        if 'current_multibox_name' not in st.session_state:
+            st.session_state.current_multibox_name = None
+        
+        if selected_cols and generate_plot:
             fig = create_box_plot(df, selected_cols, color)
-            st.plotly_chart(fig, use_container_width=True)
-            figures.append(fig)
-    
-    return figures
-
-
-def render_before_after_comparison(color: str = "#1f77b4"):
-    """Render before and after cleaning comparison"""
-    st.markdown("#### 🔄 Before & After Cleaning Comparison")
-    
-    # Get both datasets from session state
-    df_original = st.session_state.get('df_original')
-    df_cleaned = st.session_state.get('df_cleaned')
-    
-    if df_original is None:
-        st.warning("No original dataset found")
-        return []
-    
-    if df_cleaned is None:
-        st.info("No cleaning has been performed yet. The datasets are identical.")
-        df_cleaned = df_original
-    
-    figures = []
-    
-    # Summary comparison
-    st.markdown("##### 📊 Dataset Summary")
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        st.metric(
-            "Rows", 
-            f"{len(df_cleaned):,}",
-            delta=f"{len(df_cleaned) - len(df_original):,}"
-        )
-    
-    with col2:
-        missing_before = df_original.isnull().sum().sum()
-        missing_after = df_cleaned.isnull().sum().sum()
-        st.metric(
-            "Missing Values",
-            f"{missing_after:,}",
-            delta=f"{missing_after - missing_before:,}",
-            delta_color="inverse"
-        )
-    
-    with col3:
-        dupes_before = df_original.duplicated().sum()
-        dupes_after = df_cleaned.duplicated().sum()
-        st.metric(
-            "Duplicates",
-            f"{dupes_after:,}",
-            delta=f"{dupes_after - dupes_before:,}",
-            delta_color="inverse"
-        )
-    
-    st.markdown("---")
-    
-    # Select column for comparison
-    numeric_cols = df_original.select_dtypes(include=[np.number]).columns.tolist()
-    
-    if not numeric_cols:
-        st.warning("No numeric columns for comparison")
-        return figures
-    
-    col1, col2 = st.columns([2, 1])
-    
-    with col1:
-        selected_col = st.selectbox(
-            "Select Column to Compare",
-            numeric_cols,
-            key="compare_col"
-        )
-    
-    with col2:
-        comparison_type = st.selectbox(
-            "Comparison Type",
-            ["Histograms", "Box Plots", "Statistics Table"],
-            key="compare_type"
-        )
-    
-    if selected_col:
-        if comparison_type == "Histograms":
-            # Create side-by-side histograms
-            from plotly.subplots import make_subplots
-            import plotly.graph_objects as go
-            import plotly.colors as pc
             
-            fig = make_subplots(
-                rows=1, cols=2,
-                subplot_titles=("Before Cleaning", "After Cleaning")
-            )
-            
-            # Before histogram
-            fig.add_trace(
-                go.Histogram(
-                    x=df_original[selected_col].dropna(),
-                    name="Before",
-                    marker_color=color,
-                    opacity=0.7,
-                    nbinsx=30
-                ),
-                row=1, col=1
-            )
-            
-            # After histogram
-            base_rgb = pc.hex_to_rgb(color)
-            darker_color = f'rgb({int(base_rgb[0] * 0.7)}, {int(base_rgb[1] * 0.7)}, {int(base_rgb[2] * 0.7)})'
-            
-            fig.add_trace(
-                go.Histogram(
-                    x=df_cleaned[selected_col].dropna(),
-                    name="After",
-                    marker_color=darker_color,
-                    opacity=0.7,
-                    nbinsx=30
-                ),
-                row=1, col=2
-            )
-            
-            fig.update_layout(
-                title=f"Distribution Comparison: {selected_col}",
-                height=500,
-                showlegend=True
-            )
-            
-            fig.update_xaxes(title_text=selected_col, row=1, col=1)
-            fig.update_xaxes(title_text=selected_col, row=1, col=2)
-            fig.update_yaxes(title_text="Frequency", row=1, col=1)
-            fig.update_yaxes(title_text="Frequency", row=1, col=2)
+            # Store in session state
+            st.session_state.current_multibox_fig = fig
+            st.session_state.current_multibox_name = "Multi_Box_Plot"
             
             st.plotly_chart(fig, use_container_width=True)
             figures.append(fig)
         
-        elif comparison_type == "Box Plots":
-            # Create side-by-side box plots
-            fig = go.Figure()
-            
-            fig.add_trace(go.Box(
-                y=df_original[selected_col].dropna(),
-                name="Before Cleaning",
-                marker_color=color,
-                boxmean='sd'
-            ))
-            
-            import plotly.colors as pc
-            base_rgb = pc.hex_to_rgb(color)
-            darker_color = f'rgb({int(base_rgb[0] * 0.7)}, {int(base_rgb[1] * 0.7)}, {int(base_rgb[2] * 0.7)})'
-            
-            fig.add_trace(go.Box(
-                y=df_cleaned[selected_col].dropna(),
-                name="After Cleaning",
-                marker_color=darker_color,
-                boxmean='sd'
-            ))
-            
-            fig.update_layout(
-                title=f"Box Plot Comparison: {selected_col}",
-                yaxis_title=selected_col,
-                height=500
-            )
-            
-            st.plotly_chart(fig, use_container_width=True)
-            figures.append(fig)
-        
-        else:  # Statistics Table
-            st.markdown("##### 📈 Statistical Comparison")
-            
-            stats_data = {
-                "Metric": ["Count", "Mean", "Median", "Std Dev", "Min", "Max", "Missing", "Outliers (IQR)"],
-                "Before Cleaning": [
-                    len(df_original[selected_col].dropna()),
-                    f"{df_original[selected_col].mean():.2f}",
-                    f"{df_original[selected_col].median():.2f}",
-                    f"{df_original[selected_col].std():.2f}",
-                    f"{df_original[selected_col].min():.2f}",
-                    f"{df_original[selected_col].max():.2f}",
-                    df_original[selected_col].isnull().sum(),
-                    detect_outliers_iqr(df_original[selected_col]).sum()
-                ],
-                "After Cleaning": [
-                    len(df_cleaned[selected_col].dropna()),
-                    f"{df_cleaned[selected_col].mean():.2f}",
-                    f"{df_cleaned[selected_col].median():.2f}",
-                    f"{df_cleaned[selected_col].std():.2f}",
-                    f"{df_cleaned[selected_col].min():.2f}",
-                    f"{df_cleaned[selected_col].max():.2f}",
-                    df_cleaned[selected_col].isnull().sum(),
-                    detect_outliers_iqr(df_cleaned[selected_col]).sum()
-                ]
-            }
-            
-            stats_df = pd.DataFrame(stats_data)
-            st.dataframe(stats_df, use_container_width=True, hide_index=True)
+        # Show save section if a figure exists
+        if st.session_state.current_multibox_fig is not None:
+            st.markdown("---")
+            col_name, col_save = st.columns([2, 1])
+            with col_name:
+                plot_name = st.text_input(
+                    "Plot Name", 
+                    value=st.session_state.current_multibox_name, 
+                    key="multibox_plot_name"
+                )
+            with col_save:
+                st.write("")  # spacing
+                st.write("")  # spacing
+                if st.button("💾 Save Plot", key="save_multibox_plot"):
+                    st.session_state.saved_plots.append((plot_name, st.session_state.current_multibox_fig))
+                    st.success(f"✅ Plot saved as '{plot_name}'")
+                    st.write(f"DEBUG: Total saved plots: {len(st.session_state.saved_plots)}")
     
     return figures
 

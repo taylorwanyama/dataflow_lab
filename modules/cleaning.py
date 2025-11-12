@@ -224,7 +224,7 @@ def render_missing_values_cleaning(df: pd.DataFrame):
     # Show MICE parameters if selected
     max_iter = 10
     if imputation_method == "MICE":
-        st.info("🧠 MICE (Multivariate Imputation by Chained Equations) uses machine learning to predict missing values based on other columns.")
+        st.info("Multivariate Imputation by Chained Equations")
         max_iter = st.slider(
             "Max Iterations",
             min_value=5,

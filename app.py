@@ -1,4 +1,3 @@
-# app.py
 """
 DataFlow Lab - Streamlit Application (restructured)
 Pages: Upload -> Inspection -> Analysis -> Cleaning -> Visualization -> Export
@@ -15,6 +14,7 @@ Notes:
 """
 
 import io
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -23,14 +23,10 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-# Define the assets directory
-ASSETS_DIR = Path(__file__).parent / "assets"
-
 # add project root to path so modules import works (keeps your structure)
 sys.path.insert(0, str(Path(__file__).parent))
 
 # local imports (keep your existing modules/files)
-from config.settings import ASSETS_DIR
 from modules.upload import render_upload_section, load_sample_dataset
 from modules.inspection import render_inspection_section
 from modules.cleaning import render_cleaning_section
@@ -63,6 +59,42 @@ st.markdown(
 # ---------------------------
 # Helper utilities
 # ---------------------------
+def get_logo_path():
+    """Get absolute path to logo file"""
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(script_dir, "assets", "logo.png")
+
+
+def get_logo_light_path():
+    """Get absolute path to light/white logo file for login page"""
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(script_dir, "assets", "logo_light.png")
+
+
+def load_logo_as_pil():
+    """Load dark logo using PIL to ensure Streamlit compatibility (for sidebar)"""
+    try:
+        from PIL import Image
+        logo_path = get_logo_path()
+        if os.path.exists(logo_path):
+            return Image.open(logo_path)
+    except Exception as e:
+        return None
+    return None
+
+
+def load_logo_light_as_pil():
+    """Load light/white logo using PIL (for login page)"""
+    try:
+        from PIL import Image
+        logo_path = get_logo_light_path()
+        if os.path.exists(logo_path):
+            return Image.open(logo_path)
+    except Exception as e:
+        return None
+    return None
+
+
 def initialize_session_state():
     """Initialize required session state keys with safe defaults."""
     defaults = {
@@ -76,6 +108,7 @@ def initialize_session_state():
         "viz_color": "#1f77b4",
         "viz_return": None,  # will store the dict returned from visualization module (optionally contains figures)
         "export_plots": None,  # cached binary plots for export
+        "saved_plots": [],  # NEW: for saved plots from visualization
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -84,21 +117,24 @@ def initialize_session_state():
 
 def render_logo_and_header():
     """Render header with logo (falls back to text if missing)."""
-    logo_path = ASSETS_DIR / "saas_logo.png"
-    base64_logo = get_base64_image(logo_path) if logo_path.exists() else None
-    if base64_logo:
-        st.markdown(
-            f"""
-            <div style="display:flex; align-items:center; gap:14px;">
-                <img src='data:image/png;base64,{base64_logo}' width='36' style='border-radius:6px'/>
-                <div>
-                    <div class="main-header">DataFlow Lab</div>
-                    <div class="sub-header">Data Inspection • Cleaning • Visualization</div>
+    logo_path = get_logo_path()
+    
+    if os.path.exists(logo_path):
+        base64_logo = get_base64_image(Path(logo_path))
+        if base64_logo:
+            st.markdown(
+                f"""
+                <div style="display:flex; align-items:center; gap:14px;">
+                    <div>
+                        <div class="main-header">DataFlow Lab</div>
+                        <div class="sub-header">Data Inspection • Cleaning • Visualization</div>
+                    </div>
                 </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown('<div class="main-header">DataFlow Lab</div><div class="sub-header">Data Inspection • Cleaning • Visualization</div>', unsafe_allow_html=True)
     else:
         st.markdown('<div class="main-header">DataFlow Lab</div><div class="sub-header">Data Inspection • Cleaning • Visualization</div>', unsafe_allow_html=True)
 
@@ -207,9 +243,10 @@ def render_login():
             '>
         """, unsafe_allow_html=True)
         
-        # Logo and Title (in one line)
-        logo_path = ASSETS_DIR / "saas_logo.png"
-        if logo_path.exists():
+        # Logo and Title (in one line) - Using PIL for proper rendering
+        logo_image = load_logo_as_pil()
+        
+        if logo_image:
             # Use the actual logo image
             st.markdown("""
                 <div style='display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 2.5rem;'>
@@ -217,9 +254,9 @@ def render_login():
             
             col_logo, col_title = st.columns([1, 4])
             with col_logo:
-                st.image(str(logo_path), width=56)
+                st.image(logo_image, width=100)
             with col_title:
-                st.markdown("""
+                st.markdown(f"""
                     <div style='font-size: 2rem; font-weight: 600; color: #000; text-align: left; line-height: 56px;'>
                         DataFlow Lab
                     </div>
@@ -308,21 +345,23 @@ def render_login():
         st.markdown("</div>", unsafe_allow_html=True)
     
     st.markdown("</div>", unsafe_allow_html=True)
+
+
 # ---------------------------
 # Sidebar (navigation + dataset info)
 # ---------------------------
 def render_sidebar():
-    # Add dark theme CSS for sidebar
+    # Add dark theme CSS for sidebar to match logo background
     st.markdown("""
         <style>
-            /* Dark sidebar background */
+            /* Dark sidebar background to match logo */
             [data-testid="stSidebar"] {
-                background-color: #1a1a1a;
+                background-color: #1E2228;
             }
             
             /* Sidebar content text color */
             [data-testid="stSidebar"] * {
-                color: #e0e0e0 !important;
+                color: #e2e8f0 !important;
             }
             
             /* Sidebar headers */
@@ -333,23 +372,26 @@ def render_sidebar():
             
             /* Sidebar dividers */
             [data-testid="stSidebar"] hr {
-                border-color: #333333 !important;
+                border-color: #4a5568 !important;
+                opacity: 0.3;
             }
             
             /* Sidebar buttons */
             [data-testid="stSidebar"] button {
-                background-color: #2d2d2d !important;
-                color: #e0e0e0 !important;
-                border: 1px solid #404040 !important;
+                background-color: #374151 !important;
+                color: #e2e8f0 !important;
+                border: 1px solid #4a5568 !important;
                 border-radius: 6px;
+                transition: all 0.2s;
             }
             
             [data-testid="stSidebar"] button:hover {
-                background-color: #3d3d3d !important;
+                background-color: #4b5563 !important;
                 border-color: #1890ff !important;
+                box-shadow: 0 0 8px rgba(24, 144, 255, 0.3);
             }
             
-            /* Active step indicator */
+            /* Active step indicator - keeping blue */
             .step-indicator {
                 background: linear-gradient(90deg, #1890ff 0%, #096dd9 100%);
                 color: white !important;
@@ -358,18 +400,20 @@ def render_sidebar():
                 font-weight: 500;
                 margin-bottom: 0.5rem;
                 text-align: left;
+                box-shadow: 0 2px 8px rgba(24, 144, 255, 0.3);
             }
             
             /* Metrics styling */
             [data-testid="stSidebar"] [data-testid="stMetric"] {
-                background-color: #2d2d2d;
+                background-color: #374151;
                 padding: 0.75rem;
                 border-radius: 6px;
-                border: 1px solid #404040;
+                border: 1px solid #4a5568;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.2);
             }
             
             [data-testid="stSidebar"] [data-testid="stMetricLabel"] {
-                color: #a0a0a0 !important;
+                color: #9ca3af !important;
                 font-size: 0.85rem;
             }
             
@@ -381,17 +425,18 @@ def render_sidebar():
             
             /* Caption text */
             [data-testid="stSidebar"] .stCaption {
-                color: #a0a0a0 !important;
+                color: #9ca3af !important;
             }
             
-            /* Image/logo styling */
+            /* Image/logo styling - seamless blend */
             [data-testid="stSidebar"] img {
-                filter: brightness(0.95);
+                border-radius: 8px;
+                background-color: transparent;
             }
             
             /* Markdown text */
             [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
-                color: #e0e0e0 !important;
+                color: #e2e8f0 !important;
             }
             
             /* Strong/bold text */
@@ -402,24 +447,13 @@ def render_sidebar():
     """, unsafe_allow_html=True)
     
     with st.sidebar:
-        # logo - with multiple fallback options
-        try:
-            # Option 1: Try ASSETS_DIR if defined
-            logo_path = ASSETS_DIR / "saas_logo.png"
-            if logo_path.exists():
-                st.image(str(logo_path), width=160)
-            else:
-                # Option 2: Try relative path
-                if Path("assets/saas_logo.png").exists():
-                    st.image("assets/saas_logo.png", width=160)
-                # Option 3: Try from root
-                elif Path("saas_logo.png").exists():
-                    st.image("saas_logo.png", width=160)
-                else:
-                    # Fallback: Show text logo
-                    st.markdown("## 🔬 DataFlow Lab")
-        except:
-            # Final fallback if ASSETS_DIR not defined
+        # Logo using PIL for proper rendering
+        logo_image = load_logo_as_pil()
+        
+        if logo_image:
+            st.image(logo_image, width=250)
+        else:
+            # Fallback: Show text logo
             st.markdown("## 🔬 DataFlow Lab")
 
         st.divider()
@@ -427,7 +461,7 @@ def render_sidebar():
         st.markdown(f"**User:** {st.session_state.username or '—'}")
         if st.button("Logout", use_container_width=True, key="logout"):
             # clear session data on logout
-            keys_to_clear = ["authenticated", "username", "df_original", "df_cleaned", "filename", "viz_return", "export_plots"]
+            keys_to_clear = ["authenticated", "username", "df_original", "df_cleaned", "filename", "viz_return", "export_plots", "saved_plots"]
             for k in keys_to_clear:
                 if k in st.session_state:
                     del st.session_state[k]
@@ -467,7 +501,9 @@ def render_sidebar():
             st.metric("Columns", len(df.columns))
             st.metric("Missing", f"{df.isnull().sum().sum():,}")
             if st.session_state.filename:
-                st.caption(f"📁 {st.session_state.filename}")
+                st.caption(f"📄 {st.session_state.filename}")
+
+
 # ---------------------------
 # Step renderers (high-level, orchestrating per-page modules)
 # ---------------------------
@@ -481,7 +517,7 @@ def step_upload():
         st.session_state.filename = st.session_state.get("uploaded_filename", st.session_state.filename or "dataset.csv")
         if st.button("Continue to Inspection →", type="primary"):
             st.session_state.current_step = 2
-            st.experimental_rerun()
+            st.rerun()
     
 def step_inspection():
     st.markdown('<div class="step-indicator">2️⃣ Data Inspection</div>', unsafe_allow_html=True)
@@ -492,11 +528,11 @@ def step_inspection():
     with col1:
         if st.button("← Back to Upload"):
             st.session_state.current_step = 1
-            st.experimental_rerun()
+            st.rerun()
     with col3:
         if st.button("Continue to Cleaning →", type="primary"):
             st.session_state.current_step = 3
-            st.experimental_rerun()
+            st.rerun()
 
 
 def step_cleaning():
@@ -516,11 +552,11 @@ def step_cleaning():
     with col1:
         if st.button("← Back to Inspection"):
             st.session_state.current_step = 2
-            st.experimental_rerun()
+            st.rerun()
     with col3:
         if st.button("Continue to Analysis →", type="primary"):
             st.session_state.current_step = 4
-            st.experimental_rerun()
+            st.rerun()
 
 def step_analysis():
     st.markdown('<div class="step-indicator">4️⃣ Data Analysis</div>', unsafe_allow_html=True)
@@ -530,17 +566,13 @@ def step_analysis():
     col1, _, col3 = st.columns([1, 2, 1])
     with col1:
         if st.button("← Back to Cleaning"):
-            st.session_state.current_step = 2
-            st.experimental_rerun()
+            st.session_state.current_step = 3
+            st.rerun()
     with col3:
         if st.button("Continue to Visualization →", type="primary"):
             st.session_state.current_step = 5
-            st.experimental_rerun()
+            st.rerun()
 
-
-
-
-# Replace the step_visualization function in app.py with this updated version
 
 def step_visualization():
     st.markdown('<div class="step-indicator">5️⃣ Visualization</div>', unsafe_allow_html=True)
@@ -568,18 +600,18 @@ def step_visualization():
         pass
     
     # If kaleido is not available, show a one-time warning
-    if not kaleido_available and st.session_state.viz_return and "figures" in st.session_state.viz_return:
+    if not kaleido_available and st.session_state.get('saved_plots'):
         st.warning("⚠️ **Kaleido not installed**: Plots will be exported as interactive HTML files instead of PNG. To export as PNG, install kaleido: `pip install -U kaleido`")
 
-    # If module provided figures list, cache binary PNGs for export
-    if st.session_state.viz_return and "figures" in st.session_state.viz_return:
-        figs = st.session_state.viz_return["figures"]
+    # Use saved plots from session state (saved by user in visualization module)
+    if st.session_state.get('saved_plots'):
+        figs = [fig for _, fig in st.session_state.saved_plots]
         
         if figs and len(figs) > 0:
             binary_plots = []
             
             with st.spinner("Preparing plots for export..."):
-                for idx, fig in enumerate(figs):
+                for idx, (plot_name, fig) in enumerate(st.session_state.saved_plots):
                     try:
                         buf = io.BytesIO()
                         
@@ -592,13 +624,13 @@ def step_visualization():
                                     png_bytes = pio.to_image(fig, format="png", width=1200, height=800, scale=2, engine="kaleido")
                                     buf.write(png_bytes)
                                     buf.seek(0)
-                                    binary_plots.append((f"plot_{idx + 1}.png", buf.read()))
+                                    binary_plots.append((f"{plot_name}.png", buf.read()))
                                 except Exception as plotly_error:
                                     # Even with kaleido, export might fail - fallback to HTML
                                     try:
                                         html_str = fig.to_html(include_plotlyjs='cdn')
                                         html_bytes = html_str.encode('utf-8')
-                                        binary_plots.append((f"plot_{idx + 1}.html", html_bytes))
+                                        binary_plots.append((f"{plot_name}.html", html_bytes))
                                     except:
                                         continue
                             else:
@@ -606,7 +638,7 @@ def step_visualization():
                                 try:
                                     html_str = fig.to_html(include_plotlyjs='cdn')
                                     html_bytes = html_str.encode('utf-8')
-                                    binary_plots.append((f"plot_{idx + 1}.html", html_bytes))
+                                    binary_plots.append((f"{plot_name}.html", html_bytes))
                                 except Exception as html_error:
                                     continue
                         
@@ -615,7 +647,7 @@ def step_visualization():
                             try:
                                 fig.savefig(buf, format="png", bbox_inches="tight", dpi=150)
                                 buf.seek(0)
-                                binary_plots.append((f"plot_{idx + 1}.png", buf.read()))
+                                binary_plots.append((f"{plot_name}.png", buf.read()))
                             except Exception as mpl_error:
                                 continue
                         else:
@@ -647,11 +679,11 @@ def step_visualization():
     with col1:
         if st.button("← Back to Analysis"):
             st.session_state.current_step = 4
-            st.experimental_rerun()
+            st.rerun()
     with col3:
         if st.button("Continue to Export →", type="primary"):
             st.session_state.current_step = 6
-            st.experimental_rerun()
+            st.rerun()
 
 def step_export():
     st.markdown('<div class="step-indicator">6️⃣ Export</div>', unsafe_allow_html=True)
@@ -705,61 +737,24 @@ def step_export():
     st.write(f"- Columns: **{cols}**")
 
     st.markdown("---")
-    st.subheader("📊 Export Visualizations")
     
     # Plot export section (uses cached session_state.export_plots created in visualization)
-    if st.session_state.get("export_plots") and len(st.session_state.export_plots) > 0:
-        plots = st.session_state.export_plots
-        
-        st.info(f"📈 {len(plots)} visualization(s) available for download")
-        
-        if len(plots) == 1:
-            # single plot: direct download
-            try:
-                name, data = plots[0]
-                st.download_button(
-                    "⬇️ Download Plot (PNG)", 
-                    data=data, 
-                    file_name=name, 
-                    mime="image/png",
-                    use_container_width=True
-                )
-            except Exception as e:
-                st.error(f"Error preparing plot download: {str(e)}")
-        else:
-            # multiple: provide a zip
-            try:
-                zip_buf = io.BytesIO()
-                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                    for name, data in plots:
-                        zf.writestr(name, data)
-                zip_buf.seek(0)
-                st.download_button(
-                    f"⬇️ Download All Plots ({len(plots)} files as ZIP)", 
-                    data=zip_buf, 
-                    file_name="plots.zip", 
-                    mime="application/zip",
-                    use_container_width=True
-                )
-            except Exception as e:
-                st.error(f"Error creating plots ZIP: {str(e)}")
-    else:
-        st.info("ℹ️ No plots available for download. Generate visuals on the Visualization step to export plots.")
-
     st.markdown("---")
     col1, _, col3 = st.columns([1, 2, 1])
     with col1:
         if st.button("← Back to Visualization"):
             st.session_state.current_step = 5
-            st.experimental_rerun()
+            st.rerun()
     with col3:
         if st.button("🔄 Start New Analysis", type="primary"):
             # reset dataset but keep login
-            for k in ["df_original", "df_cleaned", "filename", "viz_return", "export_plots"]:
+            for k in ["df_original", "df_cleaned", "filename", "viz_return", "export_plots", "saved_plots"]:
                 if k in st.session_state:
                     del st.session_state[k]
             st.session_state.current_step = 1
-            st.experimental_rerun()
+            st.rerun()
+
+
 # ---------------------------
 # Main app orchestration
 # ---------------------------
@@ -792,7 +787,7 @@ def main():
     if current != 1 and st.session_state.df_original is None:
         st.warning("Please upload a dataset to continue.")
         st.session_state.current_step = 1
-        st.experimental_rerun()
+        st.rerun()
         return
 
     # Execute the current step
@@ -802,7 +797,7 @@ def main():
     else:
         st.error("Invalid application state. Resetting.")
         st.session_state.current_step = 1
-        st.experimental_rerun()
+        st.rerun()
 
 
 if __name__ == "__main__":
